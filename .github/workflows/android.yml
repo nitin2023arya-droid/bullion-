@@ -41,6 +41,15 @@ jobs:
 
           echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
 
+      - name: Verify custom app icon exists
+        shell: bash
+        run: |
+          if [ ! -f "$GITHUB_WORKSPACE/app-icon.png" ]; then
+            echo "app-icon.png not found in repository root"
+            exit 1
+          fi
+          echo "Found app-icon.png ($(du -h "$GITHUB_WORKSPACE/app-icon.png" | cut -f1))"
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -81,6 +90,35 @@ jobs:
       - name: Copy web assets and native plugins
         working-directory: ${{ env.APP_DIR }}
         run: npx cap sync android
+
+      - name: Prepare custom app icon assets
+        shell: bash
+        run: |
+          # Make sure ImageMagick is available
+          if ! command -v convert &> /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y imagemagick
+          fi
+
+          mkdir -p "$APP_DIR/assets"
+
+          # Resize/pad to 1024x1024 square as required by @capacitor/assets.
+          # Transparent padding is used if the source is not square.
+          convert "$GITHUB_WORKSPACE/app-icon.png" \
+            -resize 1024x1024 \
+            -background none \
+            -gravity center \
+            -extent 1024x1024 \
+            "$APP_DIR/assets/icon.png"
+
+          echo "Prepared $APP_DIR/assets/icon.png"
+          identify "$APP_DIR/assets/icon.png"
+
+      - name: Generate Android launcher icons
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npm install --no-save @capacitor/assets
+          npx capacitor-assets generate --android
 
       - name: Build debug APK
         working-directory: ${{ env.APP_DIR }}/android
